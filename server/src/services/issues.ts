@@ -2854,6 +2854,26 @@ export function issueService(db: Db) {
           .from(issueDocuments)
           .where(eq(issueDocuments.issueId, id));
 
+        await tx.execute(sql`delete from "plugin_state" where "scope_kind" = 'issue' and "scope_id" = ${id}`);
+        await tx.execute(sql`delete from "plugin_entities" where "scope_kind" = 'issue' and "scope_id" = ${id}`);
+        await tx.execute(sql`delete from "feedback_exports" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "feedback_votes" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "cost_events" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "finance_events" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_execution_decisions" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_work_products" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_approvals" where "issue_id" = ${id}`);
+        await tx.execute(sql`
+          delete from "issue_relations"
+          where "issue_id" = ${id} or "related_issue_id" = ${id}
+        `);
+        await tx.execute(sql`delete from "issue_labels" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_read_states" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_inbox_archives" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_attachments" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_documents" where "issue_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_comments" where "issue_id" = ${id}`);
+
         const removedIssue = await tx
           .delete(issues)
           .where(eq(issues.id, id))

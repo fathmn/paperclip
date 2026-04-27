@@ -263,38 +263,95 @@ export function companyService(db: Db) {
 
     remove: (id: string) =>
       db.transaction(async (tx) => {
-        // Delete from child tables in dependency order
-        await tx.delete(heartbeatRunEvents).where(eq(heartbeatRunEvents.companyId, id));
-        await tx.delete(agentTaskSessions).where(eq(agentTaskSessions.companyId, id));
-        await tx.delete(activityLog).where(eq(activityLog.companyId, id));
-        await tx.delete(heartbeatRuns).where(eq(heartbeatRuns.companyId, id));
-        await tx.delete(agentWakeupRequests).where(eq(agentWakeupRequests.companyId, id));
-        await tx.delete(agentApiKeys).where(eq(agentApiKeys.companyId, id));
-        await tx.delete(agentRuntimeState).where(eq(agentRuntimeState.companyId, id));
-        await tx.delete(issueComments).where(eq(issueComments.companyId, id));
-        await tx.delete(costEvents).where(eq(costEvents.companyId, id));
-        await tx.delete(financeEvents).where(eq(financeEvents.companyId, id));
-        await tx.delete(approvalComments).where(eq(approvalComments.companyId, id));
-        await tx.delete(approvals).where(eq(approvals.companyId, id));
-        await tx.delete(companySecrets).where(eq(companySecrets.companyId, id));
-        await tx.delete(joinRequests).where(eq(joinRequests.companyId, id));
-        await tx.delete(invites).where(eq(invites.companyId, id));
-        await tx.delete(principalPermissionGrants).where(eq(principalPermissionGrants.companyId, id));
-        await tx.delete(companyMemberships).where(eq(companyMemberships.companyId, id));
-        await tx.delete(companySkills).where(eq(companySkills.companyId, id));
-        await tx.delete(issueReadStates).where(eq(issueReadStates.companyId, id));
-        await tx.delete(documents).where(eq(documents.companyId, id));
-        await tx.delete(issues).where(eq(issues.companyId, id));
-        await tx.delete(companyLogos).where(eq(companyLogos.companyId, id));
-        await tx.delete(assets).where(eq(assets.companyId, id));
-        await tx.delete(goals).where(eq(goals.companyId, id));
-        await tx.delete(projects).where(eq(projects.companyId, id));
-        await tx.delete(agents).where(eq(agents.companyId, id));
-        const rows = await tx
-          .delete(companies)
+        const existing = await tx
+          .select()
+          .from(companies)
           .where(eq(companies.id, id))
-          .returning();
-        return rows[0] ?? null;
+          .then((rows) => rows[0] ?? null);
+        if (!existing) return null;
+
+        // Keep this order aligned with non-cascading FKs across run, issue,
+        // project, approval, budget, document, asset, and agent tables.
+        await tx.execute(sql`
+          delete from "plugin_state"
+          where ("scope_kind" = 'company' and "scope_id" = ${id})
+             or ("scope_kind" = 'project' and "scope_id" in (select "id"::text from "projects" where "company_id" = ${id}))
+             or ("scope_kind" = 'project_workspace' and "scope_id" in (select "id"::text from "project_workspaces" where "company_id" = ${id}))
+             or ("scope_kind" = 'issue' and "scope_id" in (select "id"::text from "issues" where "company_id" = ${id}))
+             or ("scope_kind" = 'goal' and "scope_id" in (select "id"::text from "goals" where "company_id" = ${id}))
+             or ("scope_kind" = 'agent' and "scope_id" in (select "id"::text from "agents" where "company_id" = ${id}))
+             or ("scope_kind" = 'run' and "scope_id" in (select "id"::text from "heartbeat_runs" where "company_id" = ${id}))
+        `);
+        await tx.execute(sql`
+          delete from "plugin_entities"
+          where ("scope_kind" = 'company' and "scope_id" = ${id})
+             or ("scope_kind" = 'project' and "scope_id" in (select "id"::text from "projects" where "company_id" = ${id}))
+             or ("scope_kind" = 'project_workspace' and "scope_id" in (select "id"::text from "project_workspaces" where "company_id" = ${id}))
+             or ("scope_kind" = 'issue' and "scope_id" in (select "id"::text from "issues" where "company_id" = ${id}))
+             or ("scope_kind" = 'goal' and "scope_id" in (select "id"::text from "goals" where "company_id" = ${id}))
+             or ("scope_kind" = 'agent' and "scope_id" in (select "id"::text from "agents" where "company_id" = ${id}))
+             or ("scope_kind" = 'run' and "scope_id" in (select "id"::text from "heartbeat_runs" where "company_id" = ${id}))
+        `);
+
+        await tx.execute(sql`delete from "feedback_exports" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_approvals" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "approval_comments" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "budget_incidents" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_work_products" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_attachments" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_documents" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "document_revisions" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "documents" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "feedback_votes" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_execution_decisions" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_relations" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_labels" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_read_states" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_inbox_archives" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issue_comments" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "cost_events" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "finance_events" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "heartbeat_run_events" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "activity_log" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "workspace_operations" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "agent_task_sessions" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "routine_runs" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "routine_triggers" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "routines" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "workspace_runtime_services" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "execution_workspaces" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "project_workspaces" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "project_goals" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "inbox_dismissals" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "plugin_company_settings" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "agent_config_revisions" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "company_user_sidebar_preferences" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "budget_policies" where "company_id" = ${id}`);
+        await tx.execute(sql`
+          delete from "company_secret_versions"
+          where "secret_id" in (select "id" from "company_secrets" where "company_id" = ${id})
+        `);
+        await tx.execute(sql`delete from "company_secrets" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "heartbeat_runs" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "agent_wakeup_requests" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "agent_api_keys" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "agent_runtime_state" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "issues" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "company_logos" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "assets" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "approvals" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "join_requests" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "invites" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "principal_permission_grants" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "company_memberships" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "company_skills" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "labels" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "projects" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "goals" where "company_id" = ${id}`);
+        await tx.execute(sql`delete from "agents" where "company_id" = ${id}`);
+
+        await tx.delete(companies).where(eq(companies.id, id));
+        return existing;
       }),
 
     stats: () =>
